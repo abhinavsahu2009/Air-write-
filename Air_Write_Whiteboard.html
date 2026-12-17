@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Air Write — Gesture Whiteboard</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;user-select:none;touch-action:none}
+body{--fg:#eef2f7;--panel:rgba(17,22,30,.82);--border:rgba(255,255,255,.17);--hover:rgba(255,255,255,.12);background:#0b0f14;color:var(--fg)}
+body.light{color-scheme:light;--fg:#111418;--panel:rgba(255,255,255,.88);--border:rgba(0,0,0,.15);--hover:rgba(0,0,0,.07);background:#f7f7f2;color:var(--fg)}
+canvas#board,canvas#cursor{position:fixed;inset:0;width:100%;height:100%;z-index:1}canvas#cursor{z-index:2;pointer-events:none}
+#topbar{position:fixed;z-index:20;top:9px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;max-width:calc(100vw - 14px);padding:6px 8px;border:1px solid var(--border);border-radius:16px;background:var(--panel);backdrop-filter:blur(12px);box-shadow:0 8px 28px #0005}
+.btn{height:34px;min-width:34px;padding:0 9px;border:1px solid var(--border);border-radius:10px;background:transparent;color:var(--fg);font:13px system-ui;cursor:pointer;touch-action:manipulation}
+.btn:hover{background:var(--hover)}.btn.on{background:#2f7df6;border-color:#2f7df6;color:white}.btn:disabled{opacity:.35}
+.sep{height:22px;width:1px;background:var(--border);margin:0 2px}.swatch{width:23px;height:23px;border-radius:50%;border:2px solid transparent;box-shadow:0 0 0 1px var(--border);margin:1px;cursor:pointer}.swatch.active{border-color:var(--fg);transform:scale(1.13)}
+#preview{position:fixed;z-index:15;right:12px;bottom:12px;width:clamp(145px,23vw,245px);aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:#000;border:1px solid #fff4;box-shadow:0 10px 30px #0006}
+#preview.hidden{display:none}#cam{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}#cam.unmirrored{transform:none}
+#skel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#badge{position:absolute;left:5px;right:5px;bottom:5px;padding:4px 7px;border-radius:8px;background:#000a;color:white;font-size:11px}
+#badge.draw{background:#10783ccc}#badge.wait{background:#a06e0acc}
+#hint{position:fixed;z-index:10;left:12px;bottom:14px;opacity:.65;font-size:12px;pointer-events:none}
+#settings{display:none;position:fixed;z-index:25;right:12px;top:62px;width:min(320px,calc(100vw - 24px));max-height:calc(100vh - 80px);overflow:auto;padding:12px 14px;border:1px solid var(--border);border-radius:16px;background:var(--panel);backdrop-filter:blur(14px);box-shadow:0 14px 40px #0006}
+#settings.open{display:block}.srow{padding:10px 0;border-top:1px solid var(--border)}.muted{font-size:11px;opacity:.65;line-height:1.4}.seg{display:flex;gap:5px}.seg .btn{flex:1}
+#start{position:fixed;inset:0;z-index:40;display:flex;overflow:auto;padding:16px;background:radial-gradient(1000px 600px at 50% 22%,#16273a,#0a0e13 62%,#05070a);color:#eef2f7}
+.card{width:100%;max-width:640px;margin:auto;padding:22px 24px 20px;border:1px solid #fff2;border-radius:22px;background:#ffffff0e;box-shadow:0 24px 80px #0007}
+h1{margin:4px 0;font-size:32px}.tag{opacity:.85}.steps{font-size:14px;line-height:1.5;padding-left:20px}.steps li{margin:8px 0}
+#startBtn{width:100%;padding:15px;border:0;border-radius:14px;background:linear-gradient(#3d8bff,#2469e8);color:white;font-size:17px;font-weight:700}
+#startMsg,#error{font-size:12px;margin-top:10px;opacity:.75}#error{display:none;color:#ffd0d0;background:#ff464622;border:1px solid #ff6e6e55;padding:9px;border-radius:9px}
+#toast{position:fixed;z-index:35;left:50%;bottom:74px;transform:translate(-50%,8px);padding:9px 15px;border:1px solid #fff2;border-radius:12px;background:#0f141cf2;color:white;opacity:0;pointer-events:none;transition:.2s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+body.tv #topbar,body.tv #hint{display:none}#tvExit{display:none;position:fixed;z-index:30;right:8px;top:8px;width:42px;height:42px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--fg);opacity:.5;font-size:20px}
+body.tv #tvExit{display:block}
+@media(max-width:560px){#topbar{gap:3px;padding:5px}.btn{height:31px;font-size:11px;padding:0 6px}.swatch{width:20px;height:20px}#hint{display:none}}
+</style>
+</head>
+<body>
+<canvas id="board"></canvas><canvas id="cursor"></canvas>
+<div id="topbar">
+ <div id="palette"></div><div class="sep"></div>
+ <button class="btn" data-size="0">S</button><button class="btn on" data-size="1">M</button><button class="btn" data-size="2">L</button>
+ <button class="btn" id="erase">Erase</button><div class="sep"></div>
+ <button class="btn" id="undo">↶ Undo</button><button class="btn" id="clear">Clear</button>
+ <button class="btn" id="bg">☀ Light</button><button class="btn" id="full">⛶</button><button class="btn" id="tv">📺 TV</button><button class="btn" id="gear">⚙</button>
+</div>
+<div id="preview"><video id="cam" autoplay muted playsinline></video><canvas id="skel"></canvas><div id="badge">👀 Camera start karein</div></div>
+<div id="hint">Thumb + index pinch = draw · pinch release = pen up · Z undo · C clear · E eraser · H TV mode</div>
+<button id="tvExit">☰</button>
+<div id="settings">
+ <div style="display:flex;justify-content:space-between"><b>Settings</b><button class="btn" id="closeSettings">✕</button></div>
+ <div class="srow"><div class="muted">Gesture mode</div><div class="seg"><button class="btn on" data-mode="pinch">Pinch</button><button class="btn" data-mode="point">Point</button></div></div>
+ <div class="srow"><div class="muted">Pinch sensitivity: <span id="sensVal">5</span></div><input id="sens" type="range" min="1" max="10" value="5" style="width:100%"></div>
+ <div class="srow"><div class="muted">Camera</div><div class="seg"><button class="btn" id="front">Front</button><button class="btn" id="back">Back</button></div></div>
+ <div class="srow"><label><input id="mirror" type="checkbox" checked> Mirror preview and writing</label><br><label><input id="showPreview" type="checkbox" checked> Show camera preview</label></div>
+ <div class="srow"><div class="muted">Tip: camera permission ke liye page Chrome mein HTTPS ya localhost par kholen.</div></div>
+</div>
+<div id="start"><div class="card"><div style="font-size:30px">✋</div><h1>Air Write</h1><p class="tag">Hawa mein haath se likhne wala whiteboard — screen ko chhue bina.</p>
+<ol class="steps"><li>Phone ko stand par rakhein, camera ko apne haath ki taraf karein.</li><li>Thumb aur index finger ko pinch karke hawa mein ungli chalayein. Pinch chhodne par pen ruk jayega.</li><li>Camera permission allow karein. Hand tracking model internet se load hoga.</li></ol>
+<button id="startBtn">📷 Camera shuru karein</button><div id="startMsg">Ready.</div><div id="error"></div>
+<p class="muted">Best results: achhi roshni, plain background, aur haath camera ke poore frame mein rakhein. TV par cast karne ke baad TV mode use karein.</p></div></div>
+<div id="toast"></div>
+<script type="module">
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const board=$('#board'),cursor=$('#cursor'),ctx=board.getContext('2d'),cctx=cursor.getContext('2d'),video=$('#cam'),skel=$('#skel'),sctx=skel.getContext('2d');
+const colors=['#ffffff','#ffd60a','#22c1ff','#3ddc84','#ff8a3d','#ff4d5e','#ff6ec7','#5b9cff','#111111'];
+let color=colors[0],size=1,eraser=false,bg='dark',mode='pinch',sensitivity=5,mirror=true,stream=null,landmarker=null,running=false,lastVideoTime=-1,raf=0,tv=false;
+let strokes=[],current=null,down=false,handWasLost=0,smooth=null;
+const W=()=>innerWidth,H=()=>innerHeight;
+function resize(){let d=Math.min(devicePixelRatio||1,2);for(const c of [board,cursor]){c.width=Math.round(W()*d);c.height=Math.round(H()*d);c.style.width=W()+'px';c.style.height=H()+'px';c.getContext('2d').setTransform(d,0,0,d,0,0)}skel.width=skel.clientWidth* Math.min(devicePixelRatio||1,2);skel.height=skel.clientHeight*Math.min(devicePixelRatio||1,2);sctx.setTransform(Math.min(devicePixelRatio||1,2),0,0,Math.min(devicePixelRatio||1,2),0,0);redraw()}
+function paintStroke(s){if(!s.points.length)return;ctx.save();ctx.globalCompositeOperation=s.erase?'destination-out':'source-over';ctx.strokeStyle=s.color;ctx.fillStyle=s.color;ctx.lineWidth=s.width;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(s.points[0].x*W(),s.points[0].y*H());if(s.points.length===1){ctx.arc(s.points[0].x*W(),s.points[0].y*H(),s.width/2,0,Math.PI*2);ctx.fill()}else{for(let i=1;i<s.points.length;i++)ctx.lineTo(s.points[i].x*W(),s.points[i].y*H());ctx.stroke()}ctx.restore()}
+function redraw(){ctx.clearRect(0,0,W(),H());strokes.forEach(paintStroke);drawCursor()}
+function drawCursor(){cctx.clearRect(0,0,W(),H());if(!smooth)return;cctx.beginPath();cctx.arc(smooth.x*W(),smooth.y*H(),7,0,Math.PI*2);cctx.strokeStyle=down?'#36d879':'#2f9bff';cctx.lineWidth=2;cctx.stroke()}
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1700)}
+function badge(t,k=''){const e=$('#badge');e.textContent=t;e.className=k}
+function begin(x,y){current={color,erase:eraser,width:[Math.max(2,H()*.007),Math.max(2,H()*.013),Math.max(2,H()*.022)][size]*(eraser?2.6:1),points:[{x,y}]};strokes.push(current);paintStroke(current)}
+function add(x,y){if(!current)return;const p=current.points,last=p[p.length-1];if(Math.hypot((x-last.x)*W(),(y-last.y)*H())<1.2)return;p.push({x,y});paintStroke(current);/* redraw current stroke to keep smooth-looking continuous path */redraw()}
+function end(){current=null;down=false}
+function mapPoint(lm){let x=lm[8].x,y=lm[8].y;if(mirror)x=1-x;return{x,y}}
+function drawSkeleton(lm){const w=skel.clientWidth,h=skel.clientHeight;sctx.clearRect(0,0,w,h);if(!lm)return;const links=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];sctx.strokeStyle='#35e58a';sctx.lineWidth=2;sctx.beginPath();for(const [a,b] of links){sctx.moveTo(lm[a].x*w,lm[a].y*h);sctx.lineTo(lm[b].x*w,lm[b].y*h)}sctx.stroke();for(const p of lm){sctx.beginPath();sctx.arc(p.x*w,p.y*h,2.3,0,Math.PI*2);sctx.fillStyle='#fff';sctx.fill()}}
+async function startCamera(){const btn=$('#startBtn'),msg=$('#startMsg'),err=$('#error');btn.disabled=true;err.style.display='none';msg.textContent='Hand tracking model load ho raha hai…';try{
+ const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs');
+ const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');
+ landmarker=await vision.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:1});
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720}},audio:false});
+ video.srcObject=stream;await video.play();running=true;$('#start').style.display='none';badge('👀 Haath camera ke saamne rakhein');loop();
+ }catch(e){console.error(e);err.style.display='block';err.textContent='Start nahi ho paya: '+(e.message||e)+'. Chrome mein HTTPS par kholen, camera permission allow karein aur internet check karein.';msg.textContent='';btn.disabled=false}}
+function loop(){if(!running)return;if(video.readyState>=2&&video.currentTime!==lastVideoTime){lastVideoTime=video.currentTime;try{const result=landmarker.detectForVideo(video,performance.now());const lm=result.landmarks?.[0];if(lm){drawSkeleton(lm);const p=mapPoint(lm);smooth=smooth?{x:smooth.x*.65+p.x*.35,y:smooth.y*.65+p.y*.35}:p;const a=lm[4],b=lm[8],dist=Math.hypot(a.x-b.x,a.y-b.y);const threshold=.025+((sensitivity-1)/9)*.055;let active=mode==='pinch'?dist<threshold:(lm[8].y<lm[6].y&&lm[12].y>lm[10].y&&lm[16].y>lm[14].y);if(active){if(!down){begin(smooth.x,smooth.y);down=true}add(smooth.x,smooth.y);badge('✍️ Drawing','draw')}else{end();badge('☝️ Hand detected — pinch to write')}handWasLost=0;drawCursor()}else{drawSkeleton(null);if(!handWasLost)handWasLost=performance.now();if(performance.now()-handWasLost>450)end();badge('👀 Haath camera ke saamne rakhein');smooth=null;drawCursor()}}catch(e){console.warn(e)}}raf=requestAnimationFrame(loop)}
+function setBg(){bg=bg==='dark'?'light':'dark';document.body.classList.toggle('light',bg==='light');$('#bg').textContent=bg==='dark'?'☀ Light':'☾ Dark'}
+colors.forEach(c=>{const b=document.createElement('button');b.className='swatch'+(c===color?' active':'');b.style.background=c;b.title=c;b.onclick=()=>{color=c;eraser=false;$('#erase').classList.remove('on');$$('.swatch').forEach(x=>x.classList.toggle('active',x===b))};$('#palette').append(b)});
+$$('[data-size]').forEach(b=>b.onclick=()=>{size=+b.dataset.size;$$('[data-size]').forEach(x=>x.classList.toggle('on',x===b))});
+$('#erase').onclick=()=>{eraser=!eraser;$('#erase').classList.toggle('on',eraser)};
+$('#undo').onclick=()=>{strokes.pop();redraw()};$('#clear').onclick=()=>{if(confirm('Board saaf kar dein?')){strokes=[];end();redraw()}};
+$('#bg').onclick=setBg;$('#full').onclick=()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen?.();else document.exitFullscreen?.()};
+function toggleTV(){tv=!tv;document.body.classList.toggle('tv',tv);if(tv){document.documentElement.requestFullscreen?.().catch(()=>{})}else if(document.fullscreenElement)document.exitFullscreen?.()}
+$('#tv').onclick=toggleTV;$('#tvExit').onclick=toggleTV;$('#gear').onclick=()=>$('#settings').classList.toggle('open');$('#closeSettings').onclick=()=>$('#settings').classList.remove('open');
+$$('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;$$('[data-mode]').forEach(x=>x.classList.toggle('on',x===b));end()});
+$('#sens').oninput=e=>{$('#sensVal').textContent=e.target.value;sensitivity=+e.target.value};
+$('#mirror').onchange=e=>{mirror=e.target.checked;video.classList.toggle('unmirrored',!mirror)};
+$('#showPreview').onchange=e=>$('#preview').classList.toggle('hidden',!e.target.checked);
+async function switchCamera(facing){if(!running)return;stream?.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false});video.srcObject=stream;await video.play()}
+$('#front').onclick=()=>switchCamera('user').catch(e=>toast(e.message));$('#back').onclick=()=>switchCamera('environment').catch(e=>toast(e.message));
+window.addEventListener('resize',resize);resize();
+window.addEventListener('keydown',e=>{if(e.target.matches('input'))return;const k=e.key.toLowerCase();if(k==='z')$('#undo').click();if(k==='c')$('#clear').click();if(k==='e')$('#erase').click();if(k==='b')setBg();if(k==='h')toggleTV();if(k==='f')$('#full').click();if(k==='escape'){$('#settings').classList.remove('open')}});
+$('#startBtn').onclick=startCamera;
+window.addEventListener('beforeunload',()=>{running=false;stream?.getTracks().forEach(t=>t.stop());landmarker?.close()});
+</script>
+</body></html>
